@@ -2,7 +2,7 @@ import PlantCharacter from './PlantCharacter'
 import TaskGuide from './TaskGuide'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import TaskCheckbox from './TaskCheckbox'
 
 // Список дел карточками.
 // Дело: { key, label, done, overdue, check?, growthStatus?, moistureAction?, guideKey?, plantId?, plant?, status?, sub? }
@@ -67,11 +67,11 @@ export default function TaskList({ tasks, cropId, plantName, onToggle, onOpenChe
                       Отметить полив
                     </Button>
                   ) : (
-                    <Checkbox
+                    <TaskCheckbox
                       aria-label={`Выполнение задания «${t.label}»${t.sub ? ` · ${t.sub}` : ''}`}
                       className="relative after:absolute after:-inset-2.5"
                       checked={t.done}
-                      onCheckedChange={() => onToggle(t)}
+                      onSave={checked => onToggle(t, checked)}
                     />
                   )}
                 </>

@@ -3,14 +3,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PLANTING_GUIDES } from '../data/planting-guides'
+import { useGardenSave } from '../lib/use-garden-save'
 import { formatDate, todayISO } from '../lib/dates'
 
-export default function PlantingGuide({ crop, onExit, onConfirm }) {
+export default function PlantingGuide({ crop, onExit, onConfirm, onSaved }) {
   const steps = PLANTING_GUIDES[crop.id]
   const [position, setPosition] = useState(0)
   const [name, setName] = useState('')
   const heading = useRef(null)
-  const submitted = useRef(false)
+  const { save, pending, failed } = useGardenSave()
   const step = steps[position]
   const today = todayISO()
 
@@ -21,18 +22,13 @@ export default function PlantingGuide({ crop, onExit, onConfirm }) {
 
   function confirm(e) {
     e.preventDefault()
-    if (step || submitted.current) return
-    submitted.current = true
-    if (onConfirm(name)) {
-      setName('')
-    } else {
-      submitted.current = false
-    }
+    if (step) return
+    save(name, id => onConfirm(name, id), onSaved)
   }
 
   return (
     <main className="screen screen--form">
-      <Button type="button" variant="link" className="self-start px-0" onClick={onExit}>
+      <Button type="button" variant="link" className="self-start px-0" onClick={onExit} disabled={pending}>
         Выйти из инструкции
       </Button>
       <p className="text-2 small">
@@ -68,6 +64,7 @@ export default function PlantingGuide({ crop, onExit, onConfirm }) {
             <Label htmlFor="guided-plant-name">Имя (необязательно)</Label>
             <Input
               id="guided-plant-name"
+              disabled={pending}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={crop.name}
@@ -78,8 +75,11 @@ export default function PlantingGuide({ crop, onExit, onConfirm }) {
             Нажимая «Я посадила!», ты подтверждаешь, что посев и первое увлажнение уже выполнены.
           </p>
           <div className="form__submit">
-            <Button type="submit" aria-describedby="planting-save-info">Я посадила!</Button>
-            <Button type="button" variant="secondary" onClick={() => setPosition(steps.length - 1)}>
+            {failed && <p role="alert">Не удалось сохранить растение. Попробуйте ещё раз.</p>}
+            <Button type="submit" disabled={pending} aria-describedby="planting-save-info">
+              {pending ? 'Сохраняем…' : 'Я посадила!'}
+            </Button>
+            <Button type="button" variant="secondary" disabled={pending} onClick={() => setPosition(steps.length - 1)}>
               Назад
             </Button>
           </div>

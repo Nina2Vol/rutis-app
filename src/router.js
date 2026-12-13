@@ -11,7 +11,7 @@ function parse(hash) {
 }
 
 export function useRoute() {
-  const [hash, setHash] = useState(window.location.hash)
+  const [hash, setHash] = useState(() => globalThis.window?.location.hash ?? '')
   useEffect(() => {
     const onChange = () => setHash(window.location.hash)
     window.addEventListener('hashchange', onChange)

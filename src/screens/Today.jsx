@@ -29,8 +29,8 @@ function plantSub(plant) {
   return plant.name === crop ? crop : `${plant.name} · ${crop.toLowerCase()}`
 }
 
-export default function Today() {
-  const { user, plants, logout, toggleTask } = useStore()
+export default function Today({ onLogout, logoutPending }) {
+  const { user, plants, toggleTask } = useStore()
   const [moistureDialog, setMoistureDialog] = useState(null)
   const now = new Date()
   const today = todayISO()
@@ -55,7 +55,7 @@ export default function Today() {
           </div>
           <div className="user">
             <span className="user__name">{user}</span>
-            <Button variant="link" size="sm" className="h-auto p-0" onClick={logout}>
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={onLogout} disabled={logoutPending}>
               Выйти
             </Button>
           </div>
@@ -90,7 +90,7 @@ export default function Today() {
             {tasks.length > 0 && (
               <TaskList
                 tasks={tasks}
-                onToggle={(t) => toggleTask(t.plantId, t.key)}
+                onToggle={(t, checked) => toggleTask(t.plantId, t.key, checked)}
                 onOpenCheck={(t) => navigateToGrowthCheck(t.plantId, t.check)}
                 onOpenMoisture={(t, source) => setMoistureDialog({ plantId: t.plantId, mode: t.moistureAction, source })}
               />

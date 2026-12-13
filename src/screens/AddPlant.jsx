@@ -8,9 +8,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useStore } from '../store'
+import { useGardenSave } from '../lib/use-garden-save'
 
 export default function AddPlant() {
   const { addPlant } = useStore()
+  const { save, pending, failed } = useGardenSave()
   const today = todayISO()
   const [cropId, setCropId] = useState(null)
   const [mode, setMode] = useState(null)
@@ -25,24 +27,26 @@ export default function AddPlant() {
   function submit(e) {
     e.preventDefault()
     if (!valid) return
-    if (addPlant({ cropId, sowDate: date, name: name.trim() || crop.name })) navigate('/garden')
-  }
-
-  function confirmPlanting(plantName) {
-    const id = addPlant({ cropId, name: plantName.trim() || crop.name, guided: true })
-    if (!id) return false
-    navigate('/garden')
-    return true
+    const details = { cropId, sowDate: date, name: name.trim() || crop.name }
+    save(JSON.stringify(details), id => addPlant(details, id), () => navigate('/garden'))
   }
 
   if (mode === 'guide') {
-    return <PlantingGuide crop={crop} onExit={() => setMode(null)} onConfirm={confirmPlanting} />
+    return (
+      <PlantingGuide
+        crop={crop}
+        onExit={() => setMode(null)}
+        onConfirm={(plantName, id) => addPlant({ cropId, name: plantName.trim() || crop.name, guided: true }, id)}
+        onSaved={() => navigate('/garden')}
+      />
+    )
   }
 
   return (
     <main className="screen screen--form">
       <button
         className="back"
+        disabled={pending}
         type="button"
         onClick={() => mode === 'manual' ? setMode(null) : navigate('/garden')}
       >
@@ -50,7 +54,7 @@ export default function AddPlant() {
       </button>
       <h1>Что посадим?</h1>
 
-      <fieldset className="crop-picker">
+      <fieldset className="crop-picker" disabled={pending}>
         <legend className="sr-only">Культура</legend>
         {CROPS.map((c) => (
           <label key={c.id} className={`crop-option${cropId === c.id ? ' crop-option--active' : ''}`}>
@@ -78,7 +82,7 @@ export default function AddPlant() {
 
       {mode === 'manual' && (
         <form className="form form--grow" onSubmit={submit}>
-          <fieldset className="group">
+          <fieldset className="group" disabled={pending}>
             <legend className="group__title">Когда?</legend>
             <div className="chips">
               <label className={`chip${when === 'today' ? ' chip--active' : ''}`}>
@@ -109,6 +113,7 @@ export default function AddPlant() {
             <Label htmlFor="plant-name">Имя (необязательно)</Label>
             <Input
               id="plant-name"
+              disabled={pending}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={`Например, ${crop.name} на окне`}
@@ -116,8 +121,9 @@ export default function AddPlant() {
             />
           </div>
 
-          <Button className="form__submit w-full" type="submit" disabled={!valid}>
-            Посадить
+          {failed && <p role="alert">Не удалось сохранить растение. Попробуйте ещё раз.</p>}
+          <Button className="form__submit w-full" type="submit" disabled={!valid || pending}>
+            {pending ? 'Сохраняем…' : 'Посадить'}
           </Button>
         </form>
       )}

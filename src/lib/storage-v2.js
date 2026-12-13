@@ -43,7 +43,7 @@ function isValidPlant(plant) {
   )
 }
 
-function isValidGarden(garden) {
+export function isValidGarden(garden) {
   return (
     isRecord(garden) &&
     garden.version === 2 &&

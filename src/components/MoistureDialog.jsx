@@ -1,3 +1,4 @@
+import GardenSaveError from './GardenSaveError'
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { Button } from '@/components/ui/button'
@@ -5,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { getCrop } from '../data/crops.js'
 import { formatDate } from '../lib/dates.js'
 import { getMoistureCare } from '../lib/moisture-care.js'
-import { newId } from '../lib/storage.js'
+import { useGardenSave } from '../lib/use-garden-save'
 import { useStore } from '../store'
 
 const ANSWERS = {
@@ -51,7 +52,7 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
   const plant = plants.find(({ id }) => id === plantId)
   const [answer, setAnswer] = useState(null)
   const [feedback, setFeedback] = useState(null)
-  const submission = useRef(null)
+  const { save, pending, failed } = useGardenSave()
   const resultMessage = useRef(null)
   const dialogTitle = useRef(null)
 
@@ -75,14 +76,10 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
 
   function submit(event) {
     event.preventDefault()
-    if (submission.current?.saved || (isCheck ? !answer : !state.wateringRequired)) return
-
-    submission.current ??= { id: newId(), saved: false }
-    const id = submission.current.id
-    submission.current.saved = isCheck
+    if (feedback === 'saved' || (isCheck ? !answer : !state.wateringRequired && !failed)) return
+    save(isCheck ? answer : 'watering', id => isCheck
       ? recordMoistureCheck(plantId, answer, id)
-      : recordWatering(plantId, id)
-    setFeedback(submission.current.saved ? 'saved' : 'error')
+      : recordWatering(plantId, id), () => setFeedback('saved'))
   }
 
   function restoreFocus(event) {
@@ -92,7 +89,7 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
+    <Dialog.Root open onOpenChange={(open) => { if (!open && !pending) onClose() }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
         <Dialog.Content
@@ -105,7 +102,7 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
         >
           <div className="flex shrink-0 justify-end px-4 pt-3 pb-2">
             <Dialog.Close asChild>
-              <Button type="button" variant="secondary" className="h-11 px-4">Закрыть</Button>
+              <Button type="button" variant="secondary" className="h-11 px-4" disabled={pending}>Закрыть</Button>
             </Dialog.Close>
           </div>
           <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
@@ -132,7 +129,7 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
                 </Dialog.Description>
                 <form className="space-y-3" onSubmit={submit}>
                   {isCheck && (
-                    <fieldset className="grid gap-2">
+                    <fieldset className="grid gap-2" disabled={pending}>
                       <legend className="sr-only">Выбери состояние влажности</legend>
                       {Object.entries(ANSWERS).map(([value, label]) => (
                         <Label key={value} className="min-h-11 cursor-pointer rounded-[var(--r-field)] bg-secondary px-3 py-2 has-checked:bg-(--light) has-checked:text-(--on-light)">
@@ -145,7 +142,6 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
                             onChange={() => {
                               setAnswer(value)
                               setFeedback(null)
-                              submission.current = null
                             }}
                           />
                           {label}
@@ -153,16 +149,16 @@ export default function MoistureDialog({ plantId, mode, today, source, onClose }
                       ))}
                     </fieldset>
                   )}
-                  {feedback === 'error' && (
-                    <p role="alert">Не удалось сохранить {isCheck ? 'проверку' : 'полив'}. Попробуй ещё раз.</p>
+                  {failed && (
+                    <GardenSaveError>Не удалось сохранить {isCheck ? 'проверку' : 'полив'}. Попробуй ещё раз.</GardenSaveError>
                   )}
                   <Button
                     type="submit"
                     className="w-full"
-                    disabled={isCheck ? !answer : !state.wateringRequired}
+                    disabled={pending || (isCheck ? !answer : !state.wateringRequired && !failed)}
                     onClick={(event) => { if (event.detail > 1) event.preventDefault() }}
                   >
-                    {isCheck ? 'Сохранить проверку' : repeatWatering ? 'Да, полила ещё раз' : 'Отметить полив'}
+                    {pending ? 'Сохраняем…' : isCheck ? 'Сохранить проверку' : repeatWatering ? 'Да, полила ещё раз' : 'Отметить полив'}
                   </Button>
                 </form>
               </>

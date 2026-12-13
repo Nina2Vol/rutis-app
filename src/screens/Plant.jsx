@@ -12,9 +12,11 @@ import { MOOD_PHRASES, getPlan, getStatus, getTip, getTodayTasks, stepDate } fro
 import { dayNumber, formatDate, todayISO } from '../lib/dates'
 import { navigate } from '../router'
 import { useStore } from '../store'
+import { useGardenSave } from '../lib/use-garden-save'
+import GardenSaveError from '../components/GardenSaveError'
+import TaskCheckbox from '../components/TaskCheckbox'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -24,7 +26,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -38,6 +39,8 @@ const TABS = [
 export default function Plant({ id }) {
   const { plants, toggleTask, addNote, removePlant, recordGrowthCheck } = useStore()
   const [tab, setTab] = useState('today')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const deletion = useGardenSave()
   const growthChecks = useRef(null)
   const plant = plants.find((p) => p.id === id)
   const today = todayISO()
@@ -61,7 +64,7 @@ export default function Plant({ id }) {
   const day = dayNumber(plant.sowDate, today)
 
   function remove() {
-    if (removePlant(plant.id)) navigate('/garden')
+    deletion.save(plant.id, () => removePlant(plant.id), () => navigate('/garden'))
   }
 
   return (
@@ -111,7 +114,7 @@ export default function Plant({ id }) {
           </TabsContent>
         </Tabs>
 
-        <AlertDialog>
+        <AlertDialog open={deleteOpen} onOpenChange={open => { if (!deletion.pending) setDeleteOpen(open) }}>
           <AlertDialogTrigger asChild>
             <Button variant="link" className="self-center">
               Удалить растение
@@ -122,9 +125,12 @@ export default function Plant({ id }) {
               <AlertDialogTitle>Удалить «{plant.name}»?</AlertDialogTitle>
               <AlertDialogDescription>Записи дневника и отметки плана тоже удалятся.</AlertDialogDescription>
             </AlertDialogHeader>
+            {deletion.failed && <GardenSaveError>Не удалось удалить растение. Попробуйте ещё раз.</GardenSaveError>}
             <AlertDialogFooter>
-              <AlertDialogCancel>Отмена</AlertDialogCancel>
-              <AlertDialogAction onClick={remove}>Удалить</AlertDialogAction>
+              <AlertDialogCancel disabled={deletion.pending}>Отмена</AlertDialogCancel>
+              <Button type="button" onClick={remove} disabled={deletion.pending}>
+                {deletion.pending ? 'Удаляем…' : 'Удалить'}
+              </Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -145,7 +151,7 @@ function TodayTab({ plant, today, day, onToggle, onOpenCheck }) {
           tasks={tasks}
           cropId={plant.cropId}
           plantName={plant.name || getCrop(plant.cropId).name}
-          onToggle={(t) => onToggle(plant.id, t.key)}
+          onToggle={(t, checked) => onToggle(plant.id, t.key, checked)}
           onOpenCheck={onOpenCheck}
           onOpenMoisture={(t, source) => setMoistureDialog({ mode: t.moistureAction, source })}
         />
@@ -206,12 +212,12 @@ function PlanTab({ plant, today, onToggle }) {
                 )}
               </TaskGuide>
               {(s.availability?.checkboxAvailable ?? true) && (
-                <Checkbox
+                <TaskCheckbox
                   aria-label={`Выполнение задания «${s.text}»`}
                   className="relative after:absolute after:-inset-2.5"
                   checked={done}
                   disabled={s.status === 'future'}
-                  onCheckedChange={() => onToggle(plant.id, s.key)}
+                  onSave={checked => onToggle(plant.id, s.key, checked)}
                 />
               )}
             </div>
@@ -224,11 +230,12 @@ function PlanTab({ plant, today, onToggle }) {
 
 function DiaryTab({ plant, onAdd }) {
   const [text, setText] = useState('')
+  const { save, pending, failed } = useGardenSave()
 
   function submit(e) {
     e.preventDefault()
     if (!text.trim()) return
-    if (onAdd(plant.id, text)) setText('')
+    save(text, id => onAdd(plant.id, text, id), () => setText(''))
   }
 
   return (
@@ -238,6 +245,7 @@ function DiaryTab({ plant, onAdd }) {
           <Label htmlFor="note-text">Новая заметка</Label>
           <Textarea
             id="note-text"
+            disabled={pending}
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={3}
@@ -245,8 +253,9 @@ function DiaryTab({ plant, onAdd }) {
             placeholder="Что заметил сегодня?"
           />
         </div>
-        <Button variant="secondary" className="w-full" type="submit" disabled={!text.trim()}>
-          Сохранить заметку
+        {failed && <p role="alert">Не удалось сохранить заметку. Текст сохранён в форме.</p>}
+        <Button variant="secondary" className="w-full" type="submit" disabled={!text.trim() || pending}>
+          {pending ? 'Сохраняем…' : 'Сохранить заметку'}
         </Button>
       </form>
 

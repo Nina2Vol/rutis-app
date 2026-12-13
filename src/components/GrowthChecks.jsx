@@ -1,3 +1,4 @@
+import GardenSaveError from './GardenSaveError'
 import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Dialog } from 'radix-ui'
@@ -6,7 +7,7 @@ import { Label } from '@/components/ui/label'
 import { GROWTH_CHECKS } from '../data/growth-checks.js'
 import { getPlan } from '../lib/care.js'
 import { formatDate } from '../lib/dates.js'
-import { newId } from '../lib/storage.js'
+import { useGardenSave } from '../lib/use-garden-save'
 import { navigate } from '../router'
 
 let nextPlantCheck = null
@@ -159,7 +160,7 @@ function CheckDialog({ check, today, onRecord, onClose, onCloseAutoFocus }) {
   const { question, state } = check
   const [answer, setAnswer] = useState(null)
   const [feedback, setFeedback] = useState(null)
-  const submission = useRef(null)
+  const { save, pending, failed } = useGardenSave()
   const savedMessage = useRef(null)
   const blockedAnswer = state.waitingForPrerequisite ? question.readyRequires?.answer : null
 
@@ -170,20 +171,16 @@ function CheckDialog({ check, today, onRecord, onClose, onCloseAutoFocus }) {
   function selectAnswer(value) {
     setAnswer(value)
     setFeedback(null)
-    submission.current = null
   }
 
   function submit(event) {
     event.preventDefault()
-    if (!answer || answer === blockedAnswer || submission.current?.saved) return
-
-    submission.current ??= { id: newId(), saved: false }
-    submission.current.saved = onRecord(answer, submission.current.id)
-    setFeedback(submission.current.saved ? 'saved' : 'error')
+    if (!answer || answer === blockedAnswer || feedback === 'saved') return
+    save(answer, id => onRecord(answer, id), () => setFeedback('saved'))
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
+    <Dialog.Root open onOpenChange={(open) => { if (!open && !pending) onClose() }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
         <Dialog.Content
@@ -192,7 +189,7 @@ function CheckDialog({ check, today, onRecord, onClose, onCloseAutoFocus }) {
         >
           <div className="flex shrink-0 justify-end px-3 pt-1">
             <Dialog.Close asChild>
-              <Button type="button" variant="link" className="h-11 px-2">Закрыть</Button>
+              <Button type="button" variant="link" className="h-11 px-2" disabled={pending}>Закрыть</Button>
             </Dialog.Close>
           </div>
           <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
@@ -207,7 +204,7 @@ function CheckDialog({ check, today, onRecord, onClose, onCloseAutoFocus }) {
             )}
             {feedback !== 'saved' && (state.available || state.canRecheck) && (
               <form className="space-y-3" onSubmit={submit}>
-                <fieldset className="grid gap-2">
+                <fieldset className="grid gap-2" disabled={pending}>
                   <legend className="sr-only">Выбери ответ</legend>
                   {question.answers.map((value) => (
                     <Label key={value} className="min-h-11 cursor-pointer rounded-[var(--r-field)] bg-secondary px-3 py-2 has-checked:bg-(--light) has-checked:text-(--on-light) has-disabled:cursor-not-allowed has-disabled:opacity-60">
@@ -224,16 +221,16 @@ function CheckDialog({ check, today, onRecord, onClose, onCloseAutoFocus }) {
                     </Label>
                   ))}
                 </fieldset>
-                {feedback === 'error' && (
-                  <p role="alert">Не удалось сохранить ответ. Попробуй ещё раз.</p>
+                {failed && (
+                  <GardenSaveError>Не удалось сохранить ответ. Попробуй ещё раз.</GardenSaveError>
                 )}
                 <Button
                   type="submit"
                   className="w-full"
-                  disabled={!answer || answer === blockedAnswer}
+                  disabled={!answer || answer === blockedAnswer || pending}
                   onClick={(event) => { if (event.detail > 1) event.preventDefault() }}
                 >
-                  {feedback === 'error' ? 'Повторить попытку' : 'Сохранить ответ'}
+                  {pending ? 'Сохраняем…' : failed ? 'Повторить попытку' : 'Сохранить ответ'}
                 </Button>
               </form>
             )}
