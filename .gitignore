@@ -1,0 +1,42 @@
+node_modules/
+dist/
+.DS_Store
+
+# Local configuration and credentials
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+.envrc
+.netrc
+.npmrc.local
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+
+# Logs, temporary files, and browser test output
+*.log
+*.log.*
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+tmp/
+temp/
+playwright-report/
+playwright/.cache/
+playwright/.auth/
+.playwright/
+.playwright-mcp/
+test-results/
+blob-report/
+.browser-artifacts/
+browser-artifacts/
+
+# Previous assignment materials
+/DEMO_SCRIPT.md
+/REFLECTION.md
