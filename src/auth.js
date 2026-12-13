@@ -1,5 +1,7 @@
 const RECOVERY_SESSION = 'rutis:auth:recovery-session'
 const LINK_ERROR = 'Ссылка недействительна или устарела. Откройте свежее письмо в браузере, из которого отправили запрос.'
+const PASSWORD_UPDATED = 'Пароль обновлён.'
+const PASSWORD_NOTICE_MS = 5000
 
 function authMessage(error, fallback) {
   switch (error?.code) {
@@ -73,10 +75,22 @@ export function createAuth(auth, browser, writePassword) {
   let snapshot = { phase: 'loading', user: null }
   let activeSessionId = null
   let recoverySessionId = null
+  let stopPasswordNotice
   const listeners = new Set()
 
   function publish(next) {
+    stopPasswordNotice?.()
+    stopPasswordNotice = undefined
     snapshot = next
+    if (next.notice === PASSWORD_UPDATED) {
+      const dismiss = () => publish({ ...next, notice: undefined })
+      const timer = setTimeout(dismiss, PASSWORD_NOTICE_MS)
+      browser.addEventListener('hashchange', dismiss)
+      stopPasswordNotice = () => {
+        clearTimeout(timer)
+        browser.removeEventListener('hashchange', dismiss)
+      }
+    }
     for (const listener of listeners) listener()
   }
 
@@ -213,7 +227,7 @@ export function createAuth(auth, browser, writePassword) {
     if (error) return { error: authMessage(error, 'Не удалось изменить пароль. Попробуйте ещё раз или запросите новую ссылку.') }
     markRecovery(id, false)
     if (snapshot.phase === 'recovery' && activeSessionId === id) {
-      publish({ phase: 'signed-in', user: snapshot.user, notice: 'Пароль обновлён.' })
+      publish({ phase: 'signed-in', user: snapshot.user, notice: PASSWORD_UPDATED })
     }
     return {}
   }

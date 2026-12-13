@@ -39,7 +39,7 @@ function mockBrowser(path = '#/garden', values = new Map()) {
     assert.equal(key, 'rutis:auth:recovery-session', 'Auth must not access the old garden storage')
     return key
   }
-  const browser = {
+  const browser = Object.assign(new EventTarget(), {
     location: { href: new URL(path, ROOT).href },
     history: {
       replaceState(_state, _title, path) {
@@ -51,7 +51,7 @@ function mockBrowser(path = '#/garden', values = new Map()) {
       setItem: (key, value) => values.set(authKey(key), value),
       removeItem: key => values.delete(authKey(key)),
     },
-  }
+  })
 
   return browser
 }
@@ -182,7 +182,8 @@ test('exchanges a confirmation code before showing the signed-in account', async
   assert.doesNotMatch(markup(auth), /a@example.test/)
 })
 
-test('honors PASSWORD_RECOVERY, retains the form on reload, and leaves it after a password update', async () => {
+test('honors PASSWORD_RECOVERY, retains the form on reload, and leaves it after a password update', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const sdk = mockSupabase(session(accountA))
   const browser = mockBrowser('?auth=recovery&code=mock-recovery#/garden')
   sdk.exchangeCodeForSession = async code => {
@@ -207,6 +208,38 @@ test('honors PASSWORD_RECOVERY, retains the form on reload, and leaves it after 
   assert.deepEqual(await reloaded.updatePassword('mock-new-password'), {})
   assert.match(markup(reloaded), /Пароль обновлён/)
   assert.doesNotMatch(markup(reloaded), /Новый пароль/)
+
+  const afterSuccess = createAuth(mockSupabase(session(accountB)), browser)
+  await afterSuccess.ready
+  assert.equal(afterSuccess.getSnapshot().phase, 'signed-in')
+  assert.doesNotMatch(markup(afterSuccess), /Пароль обновлён|Новый пароль/)
+
+  t.mock.timers.tick(1000)
+  assert.match(markup(reloaded), /Пароль обновлён/)
+  t.mock.timers.tick(4000)
+  assert.doesNotMatch(markup(reloaded), /Пароль обновлён/)
+})
+
+test('dismisses the password update notice on navigation to the garden or planting', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const path of ['#/garden', '#/add']) {
+    const browser = mockBrowser('')
+    const sdk = mockSupabase()
+    const auth = createAuth(sdk, browser, async () => null)
+    await auth.ready
+    sdk.emit('PASSWORD_RECOVERY', session(accountA))
+    await auth.updatePassword('mock-new-password')
+    assert.match(markup(auth), /Пароль обновлён/)
+
+    browser.location.href = ROOT + path
+    browser.dispatchEvent(new Event('hashchange'))
+    assert.doesNotMatch(markup(auth), /Пароль обновлён/)
+    assert.equal(auth.getSnapshot().phase, 'signed-in')
+
+    browser.location.href = ROOT
+    browser.dispatchEvent(new Event('hashchange'))
+    assert.doesNotMatch(markup(auth), /Пароль обновлён/)
+  }
 })
 
 test('blocks a stale session on expired fragment links and failed code exchanges', async () => {
