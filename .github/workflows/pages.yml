@@ -1,0 +1,135 @@
+name: RUTIS Pages
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: rutis-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      revision: ${{ steps.stamp.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Production build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            node --input-type=module <<'JS'
+          const projectURL = process.env.VITE_SUPABASE_URL ?? ''
+          const url = URL.parse(projectURL)
+          if (!projectURL.startsWith('https://') || url?.protocol !== 'https:' || url.username || url.password ||
+              /(^|\.)localhost\.?$|^127\.|^\[::1\]$/i.test(url.hostname)) {
+            console.error('Set VITE_SUPABASE_URL to the public HTTPS project URL.')
+            process.exitCode = 1
+          }
+          if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(process.env.VITE_SUPABASE_PUBLISHABLE_KEY)) {
+            console.error('Set VITE_SUPABASE_PUBLISHABLE_KEY to a Supabase publishable key.')
+            process.exitCode = 1
+          }
+          JS
+          fi
+          npm run build
+      - name: Configure GitHub Pages
+        if: github.event_name == 'push'
+        uses: actions/configure-pages@v6
+      - name: Stamp the published revision
+        id: stamp
+        if: github.event_name == 'push'
+        run: |
+          revision="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          sed -i "/<\/head>/i\    <meta name=\"rutis-revision\" content=\"$revision\" />" dist/index.html
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      - name: Upload Pages artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages-${{ steps.stamp.outputs.revision }}
+          path: dist
+
+  deploy:
+    name: Deploy GitHub Pages
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ needs.build.outputs.revision }}
+
+  smoke:
+    name: Smoke test on published HTTPS
+    if: github.event_name == 'push'
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PAGES_URL: https://nina2vol.github.io/rutis-app/
+      RUTIS_DEPLOY_REVISION: ${{ needs.build.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for the published revision
+        run: |
+          for attempt in {1..24}; do
+            if curl --fail --silent --max-time 8 -H 'Cache-Control: no-cache' "$PAGES_URL" |
+              grep -F "<meta name=\"rutis-revision\" content=\"$RUTIS_DEPLOY_REVISION\" />" >/dev/null; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 24 ]]; then
+              sleep 10
+            fi
+          done
+          echo 'The expected revision did not become available on GitHub Pages.' >&2
+          exit 1
+      - name: Run Playwright smoke
+        env:
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          E2E_B_EMAIL: ${{ secrets.E2E_B_EMAIL }}
+          E2E_B_PASSWORD: ${{ secrets.E2E_B_PASSWORD }}
+        run: npm run test:e2e
